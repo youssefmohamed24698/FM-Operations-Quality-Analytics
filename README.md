@@ -1,44 +1,36 @@
 # FM Operations & Quality Analytics
 
-**A portfolio project demonstrating data analytics for Facility Management operations.** Built with Python, pandas, Matplotlib and Streamlit.
+[![Python analytics checks](https://github.com/youssefmohamed24698/FM-Operations-Quality-Analytics/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/youssefmohamed24698/FM-Operations-Quality-Analytics/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-> **Data integrity notice:** This repository uses generated synthetic records only. It contains no TMG, Madinaty, customer, employee or confidential operational data. The metrics are illustrative and must not be interpreted as real business performance.
+A practical, reproducible analytics project for Facility Management (FM) service requests. It demonstrates how operational data can be transformed into quality checks, service-level KPIs, workload analysis, root-cause summaries, and an interactive management dashboard.
 
-## Business use case
-Facility Management leaders need a consistent view of service demand, SLA delivery, backlog, service-team performance and recurring quality issues. This project turns a service-request export into reproducible KPIs, diagnostic tables and a filterable management dashboard.
+**Data integrity:** the included 420-row dataset is synthetic. It contains no TMG, Madinaty, customer, resident, employee, or confidential operational records. All resulting metrics are illustrative and must not be presented as real business performance.
 
-## Features
-- Data validation and automated quality checks.
-- Complaint and quality-observation volume analysis.
-- SLA compliance using eligible completed requests only.
-- Average and median response/resolution duration.
-- Active backlog and cancellation visibility.
-- Performance breakdown by zone, category, operating team and priority.
-- Monthly workload trends and root-cause Pareto analysis.
-- CSV outputs and PNG management charts.
-- Interactive Streamlit dashboard with filters and CSV download.
-- Automated tests and GitHub Actions CI.
+## What the project does
 
-## Repository map
-```
-data/service_requests.csv       Synthetic example dataset
-docs/data_dictionary.md         Field definitions and KPI rules
-src/analyze_fm.py               Validated analytics and report exports
-src/dashboard.py                Interactive Streamlit dashboard
-tests/test_analysis.py          Automated unit tests
-outputs/                        Generated reports (not committed)
-.github/workflows/ci.yml        Continuous integration
-requirements.txt                Python dependencies
-```
+- Validates required fields, unique request IDs, timestamps, and numeric measures.
+- Separates completed, cancelled, and active-backlog requests.
+- Calculates SLA compliance only for completed requests with a positive SLA target and a recorded resolution duration.
+- Reports average and median response/resolution durations without silently replacing missing values with zero.
+- Breaks performance down by zone, service category, operating team, and priority.
+- Produces monthly workload and root-cause Pareto outputs.
+- Exports CSV summaries and PNG charts.
+- Provides an interactive Streamlit dashboard with filters and CSV download.
+- Includes Power Query (M), DAX starter measures, and a Power BI assembly guide.
+- Runs automated tests and the analytics pipeline through GitHub Actions.
 
 ## Quick start
-Use Python 3.10+.
+
+Use Python 3.10 or newer.
 
 ```bash
 python -m venv .venv
-# Windows:
+
+# Windows
 .venv\Scripts\activate
-# macOS/Linux:
+
+# macOS / Linux
 source .venv/bin/activate
 
 pip install -r requirements.txt
@@ -47,35 +39,60 @@ python src/analyze_fm.py
 streamlit run src/dashboard.py
 ```
 
-The analysis command reads `data/service_requests.csv` and writes its outputs to `outputs/`. Custom paths are supported:
+The analysis reads `data/service_requests.csv` and writes generated files to `outputs/`. Custom paths are supported:
 
 ```bash
-python src/analyze_fm.py --data data/service_requests.csv --output outputs
+python src/analyze_fm.py --data path/to/requests.csv --output path/to/outputs
 ```
 
-## KPI methodology
-| KPI | Calculation / treatment |
-|---|---|
-| Total Requests | Count of unique request IDs |
-| Completed Requests | Status equals `Completed` |
-| Active Backlog | All statuses except `Completed` and `Cancelled` |
-| SLA Compliance | Completed requests within SLA ÷ completed requests with valid SLA and resolution duration |
-| Average Resolution | Mean resolution hours for completed requests with a recorded duration |
-| Median Resolution | Median resolution hours for completed requests with a recorded duration |
-| Repeat Request Rate | True repeat flags ÷ records with a valid repeat flag |
-| Cancelled Requests | Status equals `Cancelled`; retained in source but excluded from SLA denominator |
+## KPI rules
 
-**Important:** SLA compliance is not calculated on open or cancelled requests. Missing duration values are not silently treated as zero. A repeat flag is supplied as synthetic data; it is not inferred from real addresses.
+| KPI | Definition |
+| --- | --- |
+| Total requests | Count of unique request IDs in the source dataset. |
+| Completed requests | Requests whose status is exactly `Completed`. |
+| Active backlog | Requests that are neither `Completed` nor `Cancelled`. |
+| SLA eligible closures | Completed requests with a positive SLA target and a recorded resolution duration. |
+| SLA compliance | Eligible closures resolved within their SLA target / all eligible closures. |
+| Average / median resolution | Completed requests with a recorded resolution duration only. |
+| Repeat request rate | Mean of the supplied synthetic repeat-within-7-days flag, excluding missing flags. |
 
-## Outputs
-The pipeline exports KPI summary, data-quality checks, performance by zone/category/team/priority, monthly trend, root-cause Pareto table, and charts for monthly request volume, root causes and team SLA performance.
+See [the data dictionary and KPI rules](docs/data_dictionary.md) and [the KPI glossary](docs/KPI_GLOSSARY.md) for details and caveats.
 
-## Suggested next enhancements
-1. Power BI semantic model and DAX measures.
-2. Repeat-request detection using address + service category + 7-day window (with privacy-safe synthetic identifiers).
-3. Backlog ageing bands and SLA risk alerts.
-4. Statistical process control and Pareto drill-down.
-5. Integration with an approved CMMS export.
+## Power BI
+
+The `powerbi/` folder contains Power Query and DAX starter files. Follow [the Power BI guide](docs/POWER_BI_GUIDE.md) to build the model and report in Power BI Desktop.
+
+**There is no compiled `.pbix` file in this repository.** The supplied files are implementation starters, not a finished Power BI report.
+
+## Repository map
+
+```text
+data/                 Synthetic example dataset
+docs/                 Data dictionary, KPI glossary, project status, Power BI guide
+outputs/              Generated reports (not committed)
+powerbi/              Power Query M and DAX starter measures
+src/analyze_fm.py     Validation, KPI calculations, exports, charts
+src/dashboard.py      Streamlit dashboard
+tests/                Automated unit tests
+.github/workflows/    GitHub Actions CI
+```
+
+## Contributing
+
+Issues and pull requests are welcome. Start with an issue or a task labelled `good first issue`, read [CONTRIBUTING.md](CONTRIBUTING.md), and keep changes focused and testable.
+
+**Privacy rule:** contribute synthetic or properly anonymized data only. Never upload real customer, resident, employee, supplier, site, or company-confidential records, credentials, or private exports.
+
+## Project status and limitations
+
+This is an open-source portfolio/demo project, not a production FM system. It has no live CAFM/CMMS integration, authentication, or connection to company databases. KPI definitions are examples and should be adapted and approved before operational use.
+
+- [Project status and verification](docs/PROJECT_STATUS.md)
+- [Contribution guide](CONTRIBUTING.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [MIT License](LICENSE)
 
 ## Author
-Youssef Mohamed | Facility Management Operations, Data Analysis & Quality Control
+
+Youssef Mohamed — Facility Management Operations, Data Analysis & Quality Control.

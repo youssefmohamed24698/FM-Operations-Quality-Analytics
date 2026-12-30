@@ -2,26 +2,36 @@
 
 Last verified: 2026-12-30.
 
-## Delivered
-- Python analytics pipeline and CSV/PNG report exports.
-- Streamlit interactive dashboard source.
-- Synthetic dataset with 420 generated service-request rows.
-- Data dictionary and KPI methodology.
-- Seven automated unit tests.
-- GitHub Actions workflow for tests and pipeline execution.
-- Power BI starter files: Power Query M, DAX measures and report build guide.
+## Current state
+
+- Repository visibility: Public.
+- License: MIT.
+- Default branch: `main`.
+- Dataset: 420 synthetic service-request rows.
+- Python analytics pipeline and Streamlit dashboard are present.
+- Power Query M, DAX starter measures, and a Power BI build guide are present.
+- Contribution guide and Code of Conduct are present.
 
 ## Verification evidence
-- Python unit tests: 7 passed.
-- Python analytics pipeline: completed and generated report outputs.
-- GitHub Actions workflow run for commit `a6063548ba0aca211ad5c3b2cd7e34416ca0eb08`: completed successfully.
-- Repository visibility: Private.
 
-## Not included / not claimed
-- No compiled Power BI `.pbix` report. The provided Power Query and DAX are starter source files that require Power BI Desktop to assemble and validate.
-- No live connection to a CMMS, CAFM or company database.
-- No real TMG, Madinaty, customer or employee records.
-- No public Open Source contribution history is implied by this portfolio repository.
+- Existing analytics test suite: 7 tests previously passed.
+- Input validation coverage added for missing required columns, duplicate request IDs, invalid creation timestamps, and non-positive SLA targets.
+- GitHub Actions check on commit `1aee0f69d979e26c4b20e57bac84640435b30990`: completed successfully.
+- CI runs the unit tests and analytics pipeline on pushes and pull requests to `main`.
 
-## Reproducibility
-See the root README for local setup and run instructions. GitHub Actions runs tests and the analysis pipeline on pushes and pull requests to main.
+The latest commit after this status update should be checked in the repository's Actions tab; do not assume a new run passed until GitHub reports a successful conclusion.
+
+## Explicit limitations
+
+- No compiled Power BI `.pbix` report is included. The M and DAX files are starter assets that require Power BI Desktop assembly and validation.
+- No live CAFM/CMMS integration or company database connection exists.
+- No real TMG, Madinaty, customer, resident, employee, or confidential operational records are included.
+- No public contributor history or external adoption is claimed by this portfolio repository.
+
+## Next development priorities
+
+1. Expand automated tests for KPI edge cases and malformed input.
+2. Improve dashboard accessibility and explanatory KPI tooltips.
+3. Add reproducible sample screenshots and a short demo walkthrough.
+4. Validate Power BI measures against the Python outputs.
+5. Welcome independent contributions and review them on their merits.
