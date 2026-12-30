@@ -1,0 +1,78 @@
+// Power BI DAX measures
+// Assumed fact table name: FactRequests
+
+Total Requests =
+DISTINCTCOUNT(FactRequests[request_id])
+
+Completed Requests =
+CALCULATE([Total Requests], FactRequests[status] = "Completed")
+
+Cancelled Requests =
+CALCULATE([Total Requests], FactRequests[status] = "Cancelled")
+
+Active Backlog =
+CALCULATE(
+    [Total Requests],
+    FILTER(
+        FactRequests,
+        FactRequests[status] <> "Completed"
+            && FactRequests[status] <> "Cancelled"
+    )
+)
+
+SLA Eligible Closures =
+CALCULATE(
+    [Total Requests],
+    FactRequests[status] = "Completed",
+    FactRequests[SLA Eligible] = TRUE()
+)
+
+SLA Compliant Closures =
+CALCULATE(
+    [Total Requests],
+    FactRequests[status] = "Completed",
+    FactRequests[Within SLA] = TRUE()
+)
+
+SLA Compliance % =
+DIVIDE([SLA Compliant Closures], [SLA Eligible Closures], 0)
+
+Average First Response (Hours) =
+AVERAGE(FactRequests[first_response_hours])
+
+Average Resolution (Hours) =
+CALCULATE(
+    AVERAGE(FactRequests[resolution_hours]),
+    FactRequests[status] = "Completed"
+)
+
+Median Resolution (Hours) =
+CALCULATE(
+    MEDIAN(FactRequests[resolution_hours]),
+    FactRequests[status] = "Completed"
+)
+
+Repeat Requests =
+CALCULATE(
+    [Total Requests],
+    FactRequests[repeat_within_7d] = TRUE()
+)
+
+Repeat Request Rate % =
+DIVIDE(
+    [Repeat Requests],
+    CALCULATE([Total Requests], NOT ISBLANK(FactRequests[repeat_within_7d])),
+    0
+)
+
+Average Customer Rating =
+AVERAGE(FactRequests[customer_rating])
+
+Requests Previous Month =
+CALCULATE(
+    [Total Requests],
+    DATEADD('Date'[Date], -1, MONTH)
+)
+
+Request MoM Change % =
+DIVIDE([Total Requests] - [Requests Previous Month], [Requests Previous Month], 0)
