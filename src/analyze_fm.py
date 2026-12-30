@@ -1,127 +1,183 @@
-"""Facility Management Operations & Quality Analytics.
+"""Reproducible Facility Management operations analytics."""
+from __future__ import annotations
 
-Run from the repository root:
-    python src/analyze_fm.py
-"""
+import argparse
 from pathlib import Path
 import pandas as pd
+import matplotlib
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA_FILE = ROOT / "data" / "service_requests.csv"
-OUTPUT_DIR = ROOT / "outputs"
-REQUIRED_COLUMNS = {
+DEFAULT_DATA = ROOT / "data" / "service_requests.csv"
+DEFAULT_OUTPUT = ROOT / "outputs"
+REQUIRED = {
     "request_id", "created_at", "closed_at", "request_type", "channel",
     "zone", "service_category", "priority", "status", "operating_team",
     "sla_hours", "first_response_hours", "resolution_hours",
     "customer_rating", "repeat_within_7d", "root_cause",
 }
+CLOSED = "Completed"
+CANCELLED = "Cancelled"
 
 
-def load_and_validate(path: Path) -> pd.DataFrame:
+def load_data(path: str | Path = DEFAULT_DATA) -> pd.DataFrame:
+    """Load the CSV, validate its schema and standardize typed columns."""
     df = pd.read_csv(path)
-    missing = REQUIRED_COLUMNS.difference(df.columns)
+    missing = REQUIRED - set(df.columns)
     if missing:
         raise ValueError(f"Missing required columns: {sorted(missing)}")
-    if df["request_id"].duplicated().any():
-        raise ValueError("request_id must be unique in this demonstration dataset.")
-
-    for col in ["created_at", "closed_at"]:
+    if df["request_id"].isna().any() or df["request_id"].duplicated().any():
+        raise ValueError("request_id must be populated and unique.")
+    for col in ("created_at", "closed_at"):
         df[col] = pd.to_datetime(df[col], errors="coerce")
-    for col in ["sla_hours", "first_response_hours", "resolution_hours", "customer_rating"]:
+    if df["created_at"].isna().any():
+        raise ValueError("created_at contains missing or invalid timestamps.")
+    for col in ("sla_hours", "first_response_hours", "resolution_hours", "customer_rating"):
         df[col] = pd.to_numeric(df[col], errors="coerce")
+    if (df["sla_hours"].dropna() <= 0).any():
+        raise ValueError("sla_hours must be positive when supplied.")
+    df["status"] = df["status"].astype(str).str.strip()
     df["repeat_within_7d"] = (
         df["repeat_within_7d"].astype(str).str.strip().str.lower()
         .map({"true": True, "1": True, "yes": True, "false": False, "0": False, "no": False})
     )
-    df["status"] = df["status"].astype(str).str.strip()
     df["month"] = df["created_at"].dt.to_period("M").astype(str)
+    df["is_completed"] = df["status"].eq(CLOSED)
+    df["is_cancelled"] = df["status"].eq(CANCELLED)
+    df["is_active"] = ~(df["is_completed"] | df["is_cancelled"])
+    df["within_sla"] = (
+        df["is_completed"] & df["resolution_hours"].notna()
+        & df["sla_hours"].gt(0) & df["resolution_hours"].le(df["sla_hours"])
+    )
     return df
 
 
-def build_kpis(df: pd.DataFrame) -> pd.DataFrame:
-    completed = df[df["status"].eq("Completed")].copy()
-    eligible_sla = completed[
-        completed["sla_hours"].gt(0) & completed["resolution_hours"].notna()
-    ].copy()
-    eligible_sla["within_sla"] = eligible_sla["resolution_hours"] <= eligible_sla["sla_hours"]
-
-    active = ~df["status"].isin(["Completed", "Cancelled"])
+def kpi_summary(df: pd.DataFrame) -> pd.DataFrame:
+    completed = df[df["is_completed"]]
+    eligible = completed[completed["resolution_hours"].notna() & completed["sla_hours"].gt(0)]
     response = df["first_response_hours"].dropna()
     resolution = completed["resolution_hours"].dropna()
-
+    repeats = df["repeat_within_7d"].dropna()
     metrics = [
-        ("Total Requests", int(df["request_id"].nunique()), "requests"),
-        ("Completed Requests", int(len(completed)), "requests"),
-        ("Open Backlog", int(active.sum()), "requests"),
-        ("SLA Eligible Completed", int(len(eligible_sla)), "requests"),
-        ("SLA Compliance", round(eligible_sla["within_sla"].mean() * 100, 2) if len(eligible_sla) else 0, "%"),
-        ("Average First Response", round(response.mean(), 2) if len(response) else 0, "hours"),
-        ("Average Resolution", round(resolution.mean(), 2) if len(resolution) else 0, "hours"),
-        ("Median Resolution", round(resolution.median(), 2) if len(resolution) else 0, "hours"),
-        ("Repeat Request Rate", round(df["repeat_within_7d"].fillna(False).mean() * 100, 2), "%"),
+        ("Total Requests", len(df), "requests"),
+        ("Completed Requests", len(completed), "requests"),
+        ("Active Backlog", int(df["is_active"].sum()), "requests"),
+        ("Cancelled Requests", int(df["is_cancelled"].sum()), "requests"),
+        ("SLA Eligible Closures", len(eligible), "requests"),
+        ("SLA Compliance", round(eligible["within_sla"].mean() * 100, 2) if len(eligible) else 0.0, "%"),
+        ("Average First Response", round(response.mean(), 2) if len(response) else None, "hours"),
+        ("Average Resolution", round(resolution.mean(), 2) if len(resolution) else None, "hours"),
+        ("Median Resolution", round(resolution.median(), 2) if len(resolution) else None, "hours"),
+        ("Repeat Request Rate", round(repeats.mean() * 100, 2) if len(repeats) else None, "%"),
         ("Average Customer Rating", round(df["customer_rating"].mean(), 2), "out of 5"),
     ]
     return pd.DataFrame(metrics, columns=["KPI", "Value", "Unit"])
 
 
-def make_outputs(df: pd.DataFrame) -> None:
-    OUTPUT_DIR.mkdir(exist_ok=True)
-    build_kpis(df).to_csv(OUTPUT_DIR / "kpi_summary.csv", index=False)
-
-    completed = df[df["status"].eq("Completed")].copy()
-    completed["within_sla"] = completed["resolution_hours"] <= completed["sla_hours"]
-    team = completed.groupby("operating_team", dropna=False).agg(
+def grouped_performance(df: pd.DataFrame, dimension: str) -> pd.DataFrame:
+    if dimension not in {"zone", "service_category", "operating_team", "priority"}:
+        raise ValueError(f"Unsupported grouping dimension: {dimension}")
+    completed = df[df["is_completed"]]
+    all_counts = df.groupby(dimension, dropna=False).size().rename("total_requests")
+    closed = completed.groupby(dimension, dropna=False).agg(
         completed_requests=("request_id", "count"),
-        sla_compliance_pct=("within_sla", lambda s: round(s.mean() * 100, 2)),
+        sla_eligible=("within_sla", "count"),
+        sla_compliant=("within_sla", "sum"),
         avg_resolution_hours=("resolution_hours", "mean"),
-    ).reset_index()
-    team["avg_resolution_hours"] = team["avg_resolution_hours"].round(2)
-    team.to_csv(OUTPUT_DIR / "sla_by_team.csv", index=False)
+        median_resolution_hours=("resolution_hours", "median"),
+    )
+    result = all_counts.to_frame().join(closed, how="left").fillna({
+        "completed_requests": 0, "sla_eligible": 0, "sla_compliant": 0
+    })
+    result["sla_compliance_pct"] = (
+        result["sla_compliant"].div(result["sla_eligible"].replace(0, pd.NA)) * 100
+    ).round(2)
+    for col in ("avg_resolution_hours", "median_resolution_hours"):
+        result[col] = result[col].round(2)
+    return result.reset_index().sort_values("total_requests", ascending=False)
 
-    category = df.groupby("service_category").agg(
+
+def quality_checks(df: pd.DataFrame) -> pd.DataFrame:
+    checks = [
+        ("Unique request IDs", int(df["request_id"].nunique()), int(len(df)), "PASS" if df["request_id"].is_unique else "FAIL"),
+        ("Valid creation dates", int(df["created_at"].notna().sum()), int(len(df)), "PASS" if df["created_at"].notna().all() else "FAIL"),
+        ("Completed with closure date", int((df["is_completed"] & df["closed_at"].notna()).sum()), int(df["is_completed"].sum()), "PASS" if df.loc[df["is_completed"], "closed_at"].notna().all() else "WARN"),
+        ("Completed with resolution duration", int((df["is_completed"] & df["resolution_hours"].notna()).sum()), int(df["is_completed"].sum()), "PASS" if df.loc[df["is_completed"], "resolution_hours"].notna().all() else "WARN"),
+        ("Valid repeat flags", int(df["repeat_within_7d"].notna().sum()), int(len(df)), "PASS" if df["repeat_within_7d"].notna().all() else "WARN"),
+    ]
+    return pd.DataFrame(checks, columns=["Check", "Valid Records", "Expected Records", "Status"])
+
+
+def export_analysis(df: pd.DataFrame, output_dir: str | Path = DEFAULT_OUTPUT) -> list[Path]:
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    outputs: list[Path] = []
+
+    def save_csv(frame: pd.DataFrame, name: str) -> None:
+        path = out / name
+        frame.to_csv(path, index=False)
+        outputs.append(path)
+
+    save_csv(kpi_summary(df), "kpi_summary.csv")
+    save_csv(quality_checks(df), "data_quality_checks.csv")
+    for dimension in ("zone", "service_category", "operating_team", "priority"):
+        save_csv(grouped_performance(df, dimension), f"performance_by_{dimension}.csv")
+
+    monthly = df.groupby("month").agg(
         total_requests=("request_id", "count"),
-        repeat_requests=("repeat_within_7d", lambda s: int(s.fillna(False).sum())),
-    ).reset_index().sort_values("total_requests", ascending=False)
-    category.to_csv(OUTPUT_DIR / "requests_by_category.csv", index=False)
+        completed_requests=("is_completed", "sum"),
+        active_backlog=("is_active", "sum"),
+    ).reset_index()
+    save_csv(monthly, "monthly_trend.csv")
 
-    monthly = df.groupby("month").size().sort_index()
-    plt.figure(figsize=(10, 5))
-    monthly.plot(kind="line", marker="o")
-    plt.title("Monthly Service Request Volume")
-    plt.xlabel("Month")
-    plt.ylabel("Requests")
-    plt.xticks(rotation=45, ha="right")
-    plt.tight_layout()
-    plt.savefig(OUTPUT_DIR / "monthly_request_volume.png", dpi=160)
-    plt.close()
+    root_causes = df.groupby("root_cause").size().sort_values(ascending=False).rename("requests").reset_index()
+    root_causes["cumulative_pct"] = (root_causes["requests"].cumsum() / root_causes["requests"].sum() * 100).round(2)
+    save_csv(root_causes, "root_cause_pareto.csv")
 
+    charts = [
+        ("monthly_request_volume.png", monthly, "month", "total_requests", "Monthly Request Volume", "Requests"),
+        ("root_cause_pareto.png", root_causes.head(8), "root_cause", "requests", "Top Root Causes", "Requests"),
+    ]
+    for filename, frame, x, y, title, ylabel in charts:
+        fig, ax = plt.subplots(figsize=(10, 5))
+        if x == "month":
+            ax.plot(frame[x], frame[y], marker="o")
+            ax.tick_params(axis="x", rotation=45)
+        else:
+            ax.barh(frame[x][::-1], frame[y][::-1])
+        ax.set_title(title)
+        ax.set_ylabel(ylabel)
+        fig.tight_layout()
+        path = out / filename
+        fig.savefig(path, dpi=160)
+        plt.close(fig)
+        outputs.append(path)
+
+    team = grouped_performance(df, "operating_team").dropna(subset=["sla_compliance_pct"])
     if not team.empty:
-        plot_team = team.sort_values("sla_compliance_pct", ascending=True)
-        plt.figure(figsize=(9, 5))
-        plt.barh(plot_team["operating_team"], plot_team["sla_compliance_pct"])
-        plt.title("SLA Compliance by Operating Team")
-        plt.xlabel("SLA Compliance (%)")
-        plt.xlim(0, 100)
-        plt.tight_layout()
-        plt.savefig(OUTPUT_DIR / "sla_by_team.png", dpi=160)
-        plt.close()
-
-    plot_cat = category.sort_values("total_requests", ascending=True)
-    plt.figure(figsize=(9, 5))
-    plt.barh(plot_cat["service_category"], plot_cat["total_requests"])
-    plt.title("Requests by Service Category")
-    plt.xlabel("Requests")
-    plt.tight_layout()
-    plt.savefig(OUTPUT_DIR / "requests_by_category.png", dpi=160)
-    plt.close()
+        fig, ax = plt.subplots(figsize=(9, 5))
+        ax.barh(team["operating_team"][::-1], team["sla_compliance_pct"][::-1])
+        ax.set_xlim(0, 100)
+        ax.set_xlabel("SLA Compliance (%)")
+        ax.set_title("SLA Compliance by Operating Team")
+        fig.tight_layout()
+        path = out / "sla_by_team.png"
+        fig.savefig(path, dpi=160)
+        plt.close(fig)
+        outputs.append(path)
+    return outputs
 
 
 def main() -> None:
-    df = load_and_validate(DATA_FILE)
-    make_outputs(df)
-    print(f"Analysis complete. {len(df):,} synthetic records processed.")
-    print(f"Outputs saved to: {OUTPUT_DIR}")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", type=Path, default=DEFAULT_DATA, help="Input CSV path")
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="Output directory")
+    args = parser.parse_args()
+    df = load_data(args.data)
+    files = export_analysis(df, args.output)
+    print(f"Processed {len(df):,} requests | completed={int(df['is_completed'].sum()):,} | active backlog={int(df['is_active'].sum()):,}")
+    print(f"Exported {len(files)} report files to {args.output.resolve()}")
 
 
 if __name__ == "__main__":
