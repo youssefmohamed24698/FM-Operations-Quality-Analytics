@@ -28,7 +28,7 @@ class TestFMAnalytics(unittest.TestCase):
         self.assertFalse(invalid["within_sla"].any())
         eligible = self.df[self.df["is_completed"] & self.df["resolution_hours"].notna() & self.df["sla_hours"].gt(0)]
         expected = (eligible["resolution_hours"] <= eligible["sla_hours"])
-        self.assertTrue(self.df.loc[eligible.index, "within_sla"].equals(expected))
+        self.assertEqual(self.df.loc[eligible.index, "within_sla"].astype(bool).tolist(), expected.astype(bool).tolist())
 
     def test_kpi_summary_contains_core_metrics(self):
         names = set(kpi_summary(self.df)["KPI"])

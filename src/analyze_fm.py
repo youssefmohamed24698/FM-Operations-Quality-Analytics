@@ -46,9 +46,14 @@ def load_data(path: str | Path = DEFAULT_DATA) -> pd.DataFrame:
     df["is_completed"] = df["status"].eq(CLOSED)
     df["is_cancelled"] = df["status"].eq(CANCELLED)
     df["is_active"] = ~(df["is_completed"] | df["is_cancelled"])
-    df["within_sla"] = (
-        df["is_completed"] & df["resolution_hours"].notna()
-        & df["sla_hours"].gt(0) & df["resolution_hours"].le(df["sla_hours"])
+    df["sla_eligible"] = (
+        df["is_completed"] & df["resolution_hours"].notna() & df["sla_hours"].gt(0)
+    )
+    # Non-eligible requests stay missing so grouped SLA denominators remain valid.
+    df["within_sla"] = pd.Series(pd.NA, index=df.index, dtype="boolean")
+    eligible = df["sla_eligible"]
+    df.loc[eligible, "within_sla"] = (
+        df.loc[eligible, "resolution_hours"] <= df.loc[eligible, "sla_hours"]
     )
     return df
 
@@ -82,7 +87,7 @@ def grouped_performance(df: pd.DataFrame, dimension: str) -> pd.DataFrame:
     all_counts = df.groupby(dimension, dropna=False).size().rename("total_requests")
     closed = completed.groupby(dimension, dropna=False).agg(
         completed_requests=("request_id", "count"),
-        sla_eligible=("within_sla", "count"),
+        sla_eligible=("sla_eligible", "sum"),
         sla_compliant=("within_sla", "sum"),
         avg_resolution_hours=("resolution_hours", "mean"),
         median_resolution_hours=("resolution_hours", "median"),
